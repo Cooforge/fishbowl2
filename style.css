@@ -83,6 +83,7 @@ h1{font-size:clamp(17px,3.4vmin,24px);font-weight:700;letter-spacing:.01em;line-
   font-variant-numeric:tabular-nums;letter-spacing:-.03em;line-height:1;
   font-size:clamp(20px,min(6vw,6vmin),46px);
   white-space:nowrap;overflow:hidden;
+  contain:layout paint;
 }
 
 /* Bể cá */

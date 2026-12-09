@@ -136,14 +136,14 @@
       if (auto) {
         if (cool > 0) {
           cool--;                                   // bỏ qua 1 lần đo ngay sau khi giảm cá
-        } else if (fpsNow < 52) {                   // FPS giảm → giảm cá theo mức giật
+        } else if (fpsNow < 30) {                   // chỉ khi giật dữ dội nhất mới giảm cá
           target = Math.max(MIN, Math.floor(n * Math.max(0.4, Math.sqrt(fpsNow / 60)) * 0.98));
           growth = Math.max(0.03, growth * 0.6);
           cool = 1;
         } else if (fpsNow >= 57) {                  // FPS ổn định → tăng cá
           growth = Math.min(0.2, growth + 0.005);
           if (n >= target * 0.97) target = Math.ceil(n * (1 + growth)) + 1;
-        } else if (target > n) {                    // lag rất nhẹ → giữ nguyên
+        } else if (target > n) {                    // lag nhẹ / lag mạnh → giữ nguyên, không giảm
           target = n;
         }
       }
@@ -170,7 +170,8 @@
   function loop(t) {
     requestAnimationFrame(loop);
     if (t + 4 < next) return;                       // bỏ khung thừa trên màn hình 90/120/144Hz
-    const dt = Math.min(t - last, 50);
+    const raw = t - last;
+    const dt = Math.min(raw, 50);
     last = t;
     next = (t - next > FRAME) ? t + FRAME : next + FRAME;
     const k = dt / FRAME;
@@ -208,9 +209,10 @@
 
     wFrames++;
     if (t - wStart >= WIN) windowEnd(t);
-    show('max', maxSeen, dt);
-    show('cur', n, dt);
-    show('fps', fpsTarget, dt);
+    const sd = Math.min(raw, 250);                  // số hiển thị đi theo thời gian thật, không chậm theo khung lag
+    show('max', maxSeen, sd);
+    show('cur', n, sd);
+    show('fps', fpsTarget, sd);
   }
 
   /* ---------- Nút bấm ---------- */
