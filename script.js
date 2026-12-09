@@ -23,6 +23,8 @@
   const FONT = 'ui-monospace,"SF Mono",Menlo,Consolas,"Liberation Mono","Courier New",monospace';
   const LEVELS = [[800, 'Yếu', 1], [3000, 'Trung bình', 2], [10000, 'Mạnh', 3], [Infinity, 'Rất mạnh', 4]];
 
+  const NF = new Intl.NumberFormat('vi-VN');
+
   /* ---------- Trạng thái ---------- */
   let DPR = 1, W = 1, H = 1;
   let cap = 0, X, Y, VX, VY, T, S;
@@ -30,7 +32,8 @@
   let n = INIT, target = INIT, auto = true, growth = 0.2, maxSeen = 0, okMax = 0, cool = 0;
   let t0 = performance.now();
   let wFrames = 0, wStart = t0, wN = n, fpsNow = 0, dFrames = 0, dTime = 0;
-  const shown = { max: 0, cur: 0 };
+  const shown = { max: 0, cur: 0, fps: 0 };
+  let nF = INIT, fpsTarget = 0;                    // nF: số cá dạng thập phân để tăng/giảm đều
   const lastInt = { max: -1, cur: -1, fps: -1 };
 
   /* ---------- Bộ nhớ cá (mảng số, rất nhẹ) ---------- */
@@ -124,10 +127,7 @@
     dFrames += wFrames; dTime += el;
     if (dTime >= 1000) {
       const r = Math.min(60, Math.round(dFrames * 1000 / dTime));
-      if (lastInt.fps < 0 || Math.abs(r - lastInt.fps) >= 2) {
-        lastInt.fps = r;
-        ui.fps.textContent = String(r);
-      }
+      if (fpsTarget === 0 || Math.abs(r - fpsTarget) >= 2) fpsTarget = r;
       dFrames = 0; dTime = 0;
     }
 
@@ -155,13 +155,13 @@
   /* ---------- Số nhảy mượt ---------- */
   function show(key, v, dt) {
     let c = shown[key];
-    c += (v - c) * (1 - Math.exp(-dt / 140));
+    c += (v - c) * (1 - Math.exp(-dt / 180));
     if (Math.abs(v - c) < 0.5) c = v;
     shown[key] = c;
     const r = Math.round(c);
     if (r !== lastInt[key]) {
       lastInt[key] = r;
-      ui[key].textContent = r.toLocaleString('vi-VN');
+      ui[key].textContent = NF.format(r);
     }
   }
 
@@ -175,12 +175,12 @@
     next = (t - next > FRAME) ? t + FRAME : next + FRAME;
     const k = dt / FRAME;
 
-    // số cá tiến dần về mục tiêu
-    if (n !== target) {
+    // số cá trượt đều về mục tiêu (mỗi khung hình đổi một ít, không nhảy cục)
+    if (nF !== target) {
+      nF += (target - nF) * (1 - Math.exp(-dt / (nF < target ? 250 : 140)));
+      if (Math.abs(target - nF) < 0.5) nF = target;
       const old = n;
-      n = n < target
-        ? Math.min(target, n + Math.max(1, Math.ceil((target - n) * 0.08)))
-        : Math.max(target, n - Math.max(1, Math.ceil((n - target) * 0.2)));
+      n = Math.round(nF);
       if (n > old) { ensure(n); for (let i = old; i < n; i++) spawn(i); }
     }
     if (n > maxSeen) maxSeen = n;                   // con cá nhiều nhất = đỉnh thật sự
@@ -210,6 +210,7 @@
     if (t - wStart >= WIN) windowEnd(t);
     show('max', maxSeen, dt);
     show('cur', n, dt);
+    show('fps', fpsTarget, dt);
   }
 
   /* ---------- Nút bấm ---------- */
@@ -226,7 +227,7 @@
   ui.add.addEventListener('click', () => { setAuto(false); target = n + step(); });
   ui.sub.addEventListener('click', () => { setAuto(false); target = Math.max(MIN, n - step()); });
   ui.reset.addEventListener('click', () => {
-    n = target = INIT; maxSeen = 0; okMax = 0; cool = 0; growth = 0.2;
+    n = target = nF = INIT; maxSeen = 0; okMax = 0; cool = 0; growth = 0.2;
     t0 = performance.now();
     setAuto(true);
   });
