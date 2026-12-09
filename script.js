@@ -16,7 +16,7 @@
   const FRAME = 1000 / 60;      // giới hạn tối đa 60 FPS
   const INIT = 20;              // số cá ban đầu
   const MIN = 5;                // số cá tối thiểu
-  const WARM = 1200;            // ms khởi động trước khi Auto hoạt động
+  const WAIT = 10000;           // ms chờ tối đa để đạt 60 FPS chuẩn; quá hạn vẫn bắt đầu đo (máy yếu)
   const WIN = 500;              // ms mỗi lần đo FPS
   const SIZES = [11, 14, 18];
   const SHADES = ['#ffffff', '#c9c9c9', '#8c8c8c'];
@@ -31,6 +31,7 @@
   let spr = [], sw = [], sh = [];
   let n = INIT, target = INIT, auto = true, growth = 0.2, maxSeen = 0, okMax = 0, cool = 0;
   let t0 = performance.now();
+  let ready = false, okRun = 0, tReady = 0;       // ready: đã đạt 60 FPS chuẩn, được phép đo
   let wFrames = 0, wStart = t0, wN = n, fpsNow = 0, dFrames = 0, dTime = 0;
   const shown = { max: 0, cur: 0, fps: 0 };
   let nF = INIT, fpsTarget = 0;                    // nF: số cá dạng thập phân để tăng/giảm đều
@@ -106,7 +107,8 @@
   /* ---------- Đánh giá thiết bị ---------- */
   function rate(now) {
     let txt = 'Đang đo…', lv = 0;
-    if (now - t0 > 3000 && okMax > 0) {
+    if (!ready) txt = 'Chờ 60 FPS…';
+    else if (now - tReady > 3000 && okMax > 0) {
       const l = LEVELS.find((x) => okMax < x[0]);
       txt = l[1]; lv = l[2];
     }
@@ -131,15 +133,18 @@
       dFrames = 0; dTime = 0;
     }
 
-    if (now - t0 > WARM) {
+    if (!ready) {
+      okRun = fpsNow >= 58 ? okRun + 1 : 0;       // chờ 60 FPS chuẩn, ổn định 1,5 giây
+      if (okRun >= 3 || now - t0 > WAIT) { ready = true; tReady = now; }
+    } else {
       if (fpsNow >= 50 && wN > okMax) okMax = wN;   // mức cá máy chịu được (dùng để đánh giá)
       if (auto) {
         if (cool > 0) {
-          cool--;                                   // bỏ qua 1 lần đo ngay sau khi giảm cá
+          cool--;                                   // chờ cá giảm xong (từ từ) rồi mới đo lại
         } else if (fpsNow < 30) {                   // chỉ khi giật dữ dội nhất mới giảm cá
           target = Math.max(MIN, Math.floor(n * Math.max(0.4, Math.sqrt(fpsNow / 60)) * 0.98));
           growth = Math.max(0.03, growth * 0.6);
-          cool = 1;
+          cool = 3;
         } else if (fpsNow >= 57) {                  // FPS ổn định → tăng cá
           growth = Math.min(0.2, growth + 0.005);
           if (n >= target * 0.97) target = Math.ceil(n * (1 + growth)) + 1;
@@ -153,9 +158,10 @@
   }
 
   /* ---------- Số nhảy mượt ---------- */
-  function show(key, v, dt, tau) {
+  function show(key, v, dt, up, down) {
     let c = shown[key];
-    c += (v - c) * (1 - Math.exp(-dt / (tau || 180)));
+    const tau = v >= c ? (up || 180) : (down || up || 180);   // tăng nhanh, giảm từ từ
+    c += (v - c) * (1 - Math.exp(-dt / tau));
     if (Math.abs(v - c) < 0.5) c = v;
     shown[key] = c;
     const r = Math.round(c);
@@ -178,7 +184,7 @@
 
     // số cá trượt đều về mục tiêu (mỗi khung hình đổi một ít, không nhảy cục)
     if (nF !== target) {
-      nF += (target - nF) * (1 - Math.exp(-dt / (nF < target ? 250 : 140)));
+      nF += (target - nF) * (1 - Math.exp(-dt / (nF < target ? 110 : 500)));
       if (Math.abs(target - nF) < 0.5) nF = target;
       const old = n;
       n = Math.round(nF);
@@ -210,8 +216,8 @@
     wFrames++;
     if (t - wStart >= WIN) windowEnd(t);
     const sd = Math.min(raw, 250);                  // số hiển thị đi theo thời gian thật, không chậm theo khung lag
-    show('max', maxSeen, sd);
-    show('cur', n, sd);
+    show('max', maxSeen, sd, 90, 450);
+    show('cur', n, sd, 90, 450);
     show('fps', fpsTarget, sd, 360);   // FPS đổi số chậm bằng ½ tốc độ (x0,5)
   }
 
@@ -230,7 +236,7 @@
   ui.sub.addEventListener('click', () => { setAuto(false); target = Math.max(MIN, n - step()); });
   ui.reset.addEventListener('click', () => {
     n = target = nF = INIT; maxSeen = 0; okMax = 0; cool = 0; growth = 0.2;
-    t0 = performance.now();
+    t0 = performance.now(); ready = false; okRun = 0;
     setAuto(true);
   });
 
