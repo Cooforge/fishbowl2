@@ -153,9 +153,9 @@
   }
 
   /* ---------- Số nhảy mượt ---------- */
-  function show(key, v, dt) {
+  function show(key, v, dt, tau) {
     let c = shown[key];
-    c += (v - c) * (1 - Math.exp(-dt / 180));
+    c += (v - c) * (1 - Math.exp(-dt / (tau || 180)));
     if (Math.abs(v - c) < 0.5) c = v;
     shown[key] = c;
     const r = Math.round(c);
@@ -212,7 +212,7 @@
     const sd = Math.min(raw, 250);                  // số hiển thị đi theo thời gian thật, không chậm theo khung lag
     show('max', maxSeen, sd);
     show('cur', n, sd);
-    show('fps', fpsTarget, sd);
+    show('fps', fpsTarget, sd, 360);   // FPS đổi số chậm bằng ½ tốc độ (x0,5)
   }
 
   /* ---------- Nút bấm ---------- */
