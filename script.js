@@ -27,10 +27,10 @@
   let DPR = 1, W = 1, H = 1;
   let cap = 0, X, Y, VX, VY, T, S;
   let spr = [], sw = [], sh = [];
-  let n = INIT, target = INIT, auto = true, growth = 0.2, maxSeen = 0;
+  let n = INIT, target = INIT, auto = true, growth = 0.2, maxSeen = 0, okMax = 0, cool = 0;
   let t0 = performance.now();
-  let wFrames = 0, wStart = t0, wN = n, fpsNow = 0;
-  const shown = { max: 0, cur: 0, fps: 0 };
+  let wFrames = 0, wStart = t0, wN = n, fpsNow = 0, dFrames = 0, dTime = 0;
+  const shown = { max: 0, cur: 0 };
   const lastInt = { max: -1, cur: -1, fps: -1 };
 
   /* ---------- Bộ nhớ cá (mảng số, rất nhẹ) ---------- */
@@ -103,8 +103,8 @@
   /* ---------- Đánh giá thiết bị ---------- */
   function rate(now) {
     let txt = 'Đang đo…', lv = 0;
-    if (now - t0 > 3000 && maxSeen > 0) {
-      const l = LEVELS.find((x) => maxSeen < x[0]);
+    if (now - t0 > 3000 && okMax > 0) {
+      const l = LEVELS.find((x) => okMax < x[0]);
       txt = l[1]; lv = l[2];
     }
     if (ui.rate.textContent !== txt) ui.rate.textContent = txt;
@@ -114,22 +114,36 @@
   /* ---------- Auto: tăng / giữ / giảm theo FPS ---------- */
   function windowEnd(now) {
     const el = now - wStart;
-    if (el > WIN * 3 || document.hidden) { wFrames = 0; wStart = now; wN = n; return; }
-    fpsNow = wFrames * 1000 / el;
+    if (el > WIN * 3 || document.hidden) {
+      wFrames = 0; wStart = now; wN = n; dFrames = 0; dTime = 0;
+      return;
+    }
+    fpsNow = Math.min(60, wFrames * 1000 / el);
+
+    // FPS hiển thị: trung bình 1 giây, chỉ đổi số khi lệch từ 2 trở lên → không nhảy liên tục
+    dFrames += wFrames; dTime += el;
+    if (dTime >= 1000) {
+      const r = Math.min(60, Math.round(dFrames * 1000 / dTime));
+      if (lastInt.fps < 0 || Math.abs(r - lastInt.fps) >= 2) {
+        lastInt.fps = r;
+        ui.fps.textContent = String(r);
+      }
+      dFrames = 0; dTime = 0;
+    }
 
     if (now - t0 > WARM) {
-      if (fpsNow >= 50 && wN > maxSeen) maxSeen = wN;
+      if (fpsNow >= 50 && wN > okMax) okMax = wN;   // mức cá máy chịu được (dùng để đánh giá)
       if (auto) {
-        let cut = 0;
-        if (fpsNow < 20) cut = 0.35;        // lag nặng: giảm mạnh
-        else if (fpsNow < 35) cut = 0.2;
-        else if (fpsNow < 48) cut = 0.08;   // lag vừa: giảm nhẹ
-        if (cut) {
-          target = Math.max(MIN, Math.floor(n * (1 - cut)));
-          growth = Math.max(0.02, growth * 0.6);
-        } else if (fpsNow >= 56) {          // mượt: tăng dần
+        if (cool > 0) {
+          cool--;                                   // bỏ qua 1 lần đo ngay sau khi giảm cá
+        } else if (fpsNow < 52) {                   // FPS giảm → giảm cá theo mức giật
+          target = Math.max(MIN, Math.floor(n * Math.max(0.4, Math.sqrt(fpsNow / 60)) * 0.98));
+          growth = Math.max(0.03, growth * 0.6);
+          cool = 1;
+        } else if (fpsNow >= 57) {                  // FPS ổn định → tăng cá
+          growth = Math.min(0.2, growth + 0.005);
           if (n >= target * 0.97) target = Math.ceil(n * (1 + growth)) + 1;
-        } else if (target > n) {            // lag nhẹ: giữ nguyên
+        } else if (target > n) {                    // lag rất nhẹ → giữ nguyên
           target = n;
         }
       }
@@ -169,6 +183,7 @@
         : Math.max(target, n - Math.max(1, Math.ceil((n - target) * 0.2)));
       if (n > old) { ensure(n); for (let i = old; i < n; i++) spawn(i); }
     }
+    if (n > maxSeen) maxSeen = n;                   // con cá nhiều nhất = đỉnh thật sự
 
     ctx.fillStyle = '#000';
     ctx.fillRect(0, 0, W, H);
@@ -195,7 +210,6 @@
     if (t - wStart >= WIN) windowEnd(t);
     show('max', maxSeen, dt);
     show('cur', n, dt);
-    show('fps', fpsNow, dt);
   }
 
   /* ---------- Nút bấm ---------- */
@@ -212,7 +226,7 @@
   ui.add.addEventListener('click', () => { setAuto(false); target = n + step(); });
   ui.sub.addEventListener('click', () => { setAuto(false); target = Math.max(MIN, n - step()); });
   ui.reset.addEventListener('click', () => {
-    n = target = INIT; maxSeen = 0; growth = 0.2;
+    n = target = INIT; maxSeen = 0; okMax = 0; cool = 0; growth = 0.2;
     t0 = performance.now();
     setAuto(true);
   });
