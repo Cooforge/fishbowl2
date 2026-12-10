@@ -31,7 +31,7 @@
   const bubbles = [];
   let W = 0, H = 0, dpr = 1, base = 14;
   let count = 50, showFish = true;
-  let auto = false, autoCount = 50, autoCeil = MAX, ft = 0, ftN = 0, active = 0, autoState = '', work = 0, autoCeilT = 0, ftF = 0, autoCut = 0;
+  let auto = false, autoCount = 50, autoCeil = MAX, ft = 0, ftN = 0, active = 0, autoState = '', work = 0, autoCeilT = 0, ftF = 0, autoCut = 0, awN = 0, awT = 0, awW = 0, autoMode = 0, autoWarm = 0, badRun = 0;
   let sprR = null, sprL = null;
 
   const rand = (a, b) => a + Math.random() * (b - a);
@@ -198,26 +198,41 @@
     auto = on;
     btnAuto.classList.toggle('is-active', on);
     btnAuto.setAttribute('aria-pressed', on ? 'true' : 'false');
-    if (on) { autoCount = count; autoCeil = MAX; autoCeilT = 0; autoCut = 0; setAutoState('đang đo FPS…'); } else setAutoState('');
+    if (on) { autoCount = count; autoCeil = MAX; autoCeilT = 0; autoCut = 0; awN = awT = awW = 0; autoMode = 0; badRun = 0; autoWarm = 2; setAutoState('đang đo FPS…'); } else setAutoState('');
   }
 
-  // Auto: giữ FPS đúng 60, không bao giờ chủ động đẩy máy tới mức tụt FPS
-  function autoTick(dt) {
-    if (ftN < 30 || !showFish) return;
-    if (autoCeilT > 0) { autoCeilT -= dt; if (autoCeilT <= 0) autoCeil = Math.min(MAX, autoCeil * 1.04); }
-    const fpsS = Math.min(TARGET, 1 / ft);
-    const fpsF = Math.min(TARGET, 1 / ftF);
-    const load = work / (1000 / TARGET);          // phần ngân sách khung hình (16,7ms) đã dùng
-    let rate = 0, st = 'giữ ổn định';
-    if (fpsF < TARGET - 2.5 || fpsS < TARGET - 1.5 || load > 0.7) {
-      if (autoCut <= 0 || autoCut > autoCount * 0.88) autoCut = autoCount * 0.88;  // lùi hẳn 12% để có chỗ dự phòng
+  // Auto đánh giá theo từng cửa sổ 0,5 giây (bỏ qua vài khung hình giật lẻ tẻ, không bị kẹt vì nhiễu)
+  function autoSample(real, w) {
+    if (!showFish || real >= 0.5) { awN = 0; awT = 0; awW = 0; return; }
+    awN++; awT += real; awW += w;
+    if (awT < 0.5) return;
+    const fps = Math.min(TARGET, awN / awT);
+    const load = (awW / awN) / (1000 / TARGET);   // phần ngân sách khung hình (16,7ms) đã dùng
+    awN = 0; awT = 0; awW = 0;
+    if (autoWarm > 0) { autoWarm--; return; }
+    if (fps < 53 || load > 0.75) {
+      badRun++;                                       // chậm 1 cửa sổ: chỉ dừng thêm cá; chậm 2 cửa sổ liền: mới bớt
+      autoMode = 0;
+      if (badRun >= 2 && autoCut <= 0) autoCut = Math.max(1, autoCount * 0.88);  // lùi hẳn 12% để có chỗ dự phòng
+    } else {
+      badRun = 0;
+      autoMode = fps >= 56 && load < 0.55 ? 1 : 0;
     }
+  }
+
+  function autoTick(dt) {
+    if (!showFish) return;
+    if (autoCeilT > 0) {                              // sau một lúc, thử nới trần thêm 5%
+      autoCeilT -= dt;
+      if (autoCeilT <= 0) { autoCeil = Math.min(MAX, autoCeil * 1.05); autoCeilT = 20; }
+    }
+    let rate = 0, st = autoWarm > 0 ? 'đang đo FPS…' : 'giữ ổn định';
     if (autoCut > 0 && autoCount > autoCut) {
       rate = -Math.max(20, autoCount * 0.6);
       st = 'đang bớt cá';
     } else {
-      if (autoCut > 0) { autoCut = 0; autoCeil = autoCount; autoCeilT = 60; }   // chốt mức an toàn
-      if (fpsS >= TARGET - 1 && fpsF >= TARGET - 1.5 && load < 0.5 && autoCount < Math.min(MAX, autoCeil)) {
+      if (autoCut > 0) { autoCut = 0; autoCeil = autoCount; autoCeilT = 20; }   // chốt mức an toàn
+      if (autoMode > 0 && autoCount < Math.min(MAX, autoCeil)) {
         rate = Math.max(10, autoCount * 0.12);
         st = 'đang thêm cá';
       }
@@ -282,6 +297,7 @@
     draw();
     const w = performance.now() - w0;
     work = work ? work + (w - work) * 0.08 : w;
+    if (auto) autoSample(real, w);
     requestAnimationFrame(frame);
   }
 
