@@ -6,7 +6,7 @@
 <meta name="theme-color" content="#000000">
 <title>Bể cá ký tự – ASCII Aquarium</title>
 <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'%3E%3Crect width='64' height='64' rx='14' fill='black'/%3E%3Cellipse cx='28' cy='32' rx='18' ry='11' fill='white'/%3E%3Cpath d='M44 32 60 20v24z' fill='white'/%3E%3Ccircle cx='19' cy='29' r='2.5' fill='black'/%3E%3C/svg%3E">
-<link rel="stylesheet" href="style.css?v=2">
+<link rel="stylesheet" href="style.css?v=3">
 </head>
 <body>
 <canvas id="tank" aria-label="Bể cá ký tự"></canvas>
@@ -19,7 +19,7 @@
     </div>
     <div class="stat">
       <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 12h4l3-8 4 16 3-8h4"/></svg>
-      <span>FPS</span><strong id="fpsText">0</strong>
+      <span>FPS</span><strong id="fpsText">…</strong>
     </div>
   </section>
 
@@ -57,6 +57,11 @@
   </div>
 </main>
 
-<script src="script.js?v=4"></script>
+<script>
+  // Luôn tải bản script.js mới nhất (tránh trình duyệt/GitHub Pages dùng bản cũ)
+  var s = document.createElement('script');
+  s.src = 'script.js?t=' + Date.now();
+  document.body.appendChild(s);
+</script>
 </body>
 </html>
