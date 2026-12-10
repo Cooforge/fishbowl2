@@ -31,7 +31,7 @@
   const bubbles = [];
   let W = 0, H = 0, dpr = 1, base = 14;
   let count = 50, showFish = true;
-  let auto = false, autoCount = 50, autoCeil = MAX, ft = 0, ftN = 0, active = 0, autoState = '';
+  let auto = false, autoCount = 50, autoCeil = MAX, ft = 0, ftN = 0, active = 0, autoState = '', work = 0, autoCeilT = 0;
   let sprR = null, sprL = null;
 
   const rand = (a, b) => a + Math.random() * (b - a);
@@ -198,21 +198,25 @@
     auto = on;
     btnAuto.classList.toggle('is-active', on);
     btnAuto.setAttribute('aria-pressed', on ? 'true' : 'false');
-    if (on) { autoCount = count; autoCeil = MAX; setAutoState('đang đo FPS…'); } else setAutoState('');
+    if (on) { autoCount = count; autoCeil = MAX; autoCeilT = 0; setAutoState('đang đo FPS…'); } else setAutoState('');
   }
 
-  // Auto: FPS (tối đa 60) còn cao -> thêm cá liên tục, FPS tụt -> bớt cá liên tục
+  // Auto: giữ FPS đúng 60. Còn dư thời gian mỗi khung hình -> thêm cá, sắp quá tải -> bớt cá
   function autoTick(dt) {
-    if (ftN < 30) return;
+    if (ftN < 30 || !showFish) return;
+    if (autoCeilT > 0) autoCeilT -= dt;
     const fps = Math.min(TARGET, 1 / ft);
+    const load = work / (1000 / TARGET);          // phần ngân sách khung hình (16,7ms) đã dùng
     let rate = 0, st = 'giữ ổn định';
-    if (fps >= TARGET * 0.95) {
-      rate = autoCount < autoCeil ? Math.max(30, autoCount * 0.3) : autoCount * 0.04 + 1;
-      if (autoCount < MAX) st = 'đang thêm cá';
-    } else if (fps < TARGET * 0.83) {
-      rate = -Math.max(30, autoCount * 0.5) * clamp((TARGET * 0.88 - fps) / 9, 0.25, 2.5);
-      autoCeil = autoCount;
+    if (fps < TARGET - 3.5 || load > 0.8) {
+      const over = Math.max((TARGET - 3.5 - fps) / 10, (load - 0.8) / 0.3);
+      rate = -Math.max(20, autoCount * 0.5) * clamp(over, 0.25, 2.5);
+      autoCeil = autoCount; autoCeilT = 20;       // nhớ mức giới hạn, 20s sau mới thử lại
       st = 'đang bớt cá';
+    } else if (fps >= TARGET - 1.5 && load < 0.6 && autoCount < MAX) {
+      if (autoCount < autoCeil) rate = Math.max(20, autoCount * 0.25);
+      else if (autoCeilT <= 0) rate = autoCount * 0.03 + 1;
+      if (rate) st = 'đang thêm cá';
     }
     setAutoState(st);
     if (!rate) return;
@@ -255,7 +259,8 @@
     if (real > 0 && real < 0.5) {
       fpsAcc++; fpsTime += real;
       if (fpsTime >= 0.5) {
-        const f = Math.min(TARGET, Math.round(fpsAcc / fpsTime));
+        const r = Math.round(fpsAcc / fpsTime);
+        const f = r >= TARGET - 2 ? TARGET : r; // sai số đo ±1–2 khung hình coi là 60
         fpsText.textContent = String(f);
         fpsAcc = 0; fpsTime = 0;
       }
@@ -263,8 +268,11 @@
     const dt = clamp(real, 0, 0.05);
     t += dt;
     if (auto) autoTick(Math.min(real, 0.05));
+    const w0 = performance.now();
     if (showFish) update(dt, t);
     draw();
+    const w = performance.now() - w0;
+    work = work ? work + (w - work) * 0.08 : w;
     requestAnimationFrame(frame);
   }
 
