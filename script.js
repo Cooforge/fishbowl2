@@ -3,7 +3,6 @@
 
   const COUNTS = [1, 5, 10, 25, 50, 100, 250, 500, 750, 1000, 1250, 1500, 1750, 2000];
   const MAX = COUNTS[COUNTS.length - 1];
-  const AUTO_MS = 2500;
   const FISH_R = '><(((°>';
   const FISH_L = '<°)))><';
   const MONO = 'ui-monospace, SFMono-Regular, Menlo, Consolas, "Liberation Mono", "Courier New", monospace';
@@ -25,12 +24,12 @@
   const VX = new Float32Array(MAX), VY = new Float32Array(MAX);
   const TVX = new Float32Array(MAX), TVY = new Float32Array(MAX);
   const SPD = new Float32Array(MAX), SZ = new Float32Array(MAX), AL = new Float32Array(MAX);
-  const PH = new Float32Array(MAX), FQ = new Float32Array(MAX), TM = new Float32Array(MAX);
+  const PH = new Float32Array(MAX), FQ = new Float32Array(MAX), TM = new Float32Array(MAX), GR = new Float32Array(MAX);
 
   const bubbles = [];
   let W = 0, H = 0, dpr = 1, base = 14;
   let count = 50, showFish = true;
-  let auto = false, autoIdx = 0, autoDir = 1, autoTimer = 0;
+  let auto = false, autoCount = 50, autoCeil = MAX, peakFps = 0, ft = 0, ftN = 0, active = 0;
   let sprR = null, sprL = null;
 
   const rand = (a, b) => a + Math.random() * (b - a);
@@ -56,16 +55,18 @@
     sprL = make(FISH_L);
   }
 
-  function initFish(i) {
+  // mode: 'start' hiện ngay, 'pop' mờ dần hiện ra, 'edge' bơi vào từ mép màn hình
+  function initFish(i, mode) {
     const d = Math.random();
+    const dir = Math.random() < 0.5 ? -1 : 1;
     SZ[i] = 0.6 + d * 0.9;
     AL[i] = 0.3 + d * 0.7;
     SPD[i] = rand(3, 7) * (0.7 + 0.6 * d);
-    const dir = Math.random() < 0.5 ? -1 : 1;
+    X[i] = mode === 'edge' ? (dir > 0 ? -base * 4 : W + base * 4) : rand(0, W);
+    Y[i] = rand(H * 0.05, H * 0.95);
+    GR[i] = mode === 'pop' ? 0 : 1;
     TVX[i] = VX[i] = dir * SPD[i] * rand(0.6, 1.2);
     TVY[i] = VY[i] = rand(-0.5, 0.5) * SPD[i] * 0.6;
-    X[i] = rand(0, W);
-    Y[i] = rand(H * 0.05, H * 0.95);
     PH[i] = rand(0, 6.28);
     FQ[i] = rand(2, 5);
     TM[i] = rand(0.5, 6);
@@ -94,14 +95,16 @@
     canvas.height = Math.round(H * ndpr);
     base = clamp(Math.min(W, H) / 38, 11, 20);
     if (ndpr !== dpr || !sprR) { dpr = ndpr; buildSprites(); }
-    if (first) for (let i = 0; i < MAX; i++) initFish(i);
+    if (first) for (let i = 0; i < MAX; i++) initFish(i, 'start');
     initBubbles();
   }
 
   function update(dt, t) {
     const m = base * 4, my = base * 2.4;
     const kx = Math.min(1, dt * 1.6), ky = Math.min(1, dt * 2.2);
-    for (let i = 0; i < count; i++) {
+    for (let i = 0; i < active; i++) {
+      const g = GR[i] + (i < count ? dt * 2 : -dt * 2);
+      GR[i] = g > 1 ? 1 : (g < 0 ? 0 : g);
       let tm = TM[i] - dt;
       if (tm <= 0) {
         tm = rand(1.5, 6.5);
@@ -123,6 +126,7 @@
       X[i] = clamp(xi + VX[i] * base * dt, -m, W + m);
       Y[i] = clamp(yi + (VY[i] + Math.sin(t * FQ[i] + PH[i]) * 0.9) * base * dt, -my, H + my);
     }
+    while (active > count && active > 0 && GR[active - 1] <= 0) active--;
     for (let j = 0; j < bubbles.length; j++) {
       const b = bubbles[j];
       b.y -= b.v * dt;
@@ -150,7 +154,8 @@
 
     if (!showFish) return;
     const k0 = base / SPR_F;
-    for (let i = 0; i < count; i++) {
+    for (let i = 0; i < active; i++) {
+      if (GR[i] <= 0) continue;
       const vx = VX[i];
       const right = vx >= 0;
       const spr = right ? sprR : sprL;
@@ -159,14 +164,18 @@
       const tilt = clamp(Math.atan2(VY[i], Math.abs(vx) + 0.5), -0.5, 0.5) * (right ? 1 : -1);
       const c = Math.cos(tilt), s = Math.sin(tilt);
       ctx.setTransform(c, s, -s, c, X[i] * dpr, Y[i] * dpr);
-      ctx.globalAlpha = AL[i];
+      ctx.globalAlpha = AL[i] * GR[i];
       ctx.drawImage(spr, -dw / 2, -dh / 2, dw, dh);
     }
   }
 
   function setCount(n, fromAuto) {
-    n = clamp(n, 1, MAX);
-    for (let i = count; i < n; i++) initFish(i);
+    n = clamp(Math.round(n), 1, MAX);
+    if (n > active) {
+      const mode = fromAuto && n - active <= 8 ? 'edge' : 'pop';
+      for (let i = active; i < n; i++) initFish(i, mode);
+      active = n;
+    }
     count = n;
     countText.textContent = String(n);
     chips.forEach((c) => {
@@ -181,20 +190,25 @@
     auto = on;
     btnAuto.classList.toggle('is-active', on);
     btnAuto.setAttribute('aria-pressed', on ? 'true' : 'false');
-    if (on) {
-      const idx = COUNTS.indexOf(count);
-      autoIdx = idx < 0 ? 0 : idx;
-      autoDir = autoIdx >= COUNTS.length - 1 ? -1 : 1;
-      autoTimer = AUTO_MS - 1000;
-    }
+    if (on) { autoCount = count; autoCeil = MAX; }
   }
 
-  function stepAuto() {
-    let next = autoIdx + autoDir;
-    if (next > COUNTS.length - 1) { autoDir = -1; next = COUNTS.length - 2; }
-    else if (next < 0) { autoDir = 1; next = 1; }
-    autoIdx = next;
-    setCount(COUNTS[next], true);
+  // Auto: FPS cao -> thêm từng con cá, FPS thấp -> bớt từng con cá (liên tục, không nhảy mức)
+  function autoTick(dt) {
+    if (peakFps <= 0 || ftN < 20) return;
+    const ratio = (1 / ft) / peakFps;
+    let rate = 0;
+    if (ratio >= 0.95) {
+      rate = autoCount < autoCeil ? Math.max(30, autoCount * 0.3) : autoCount * 0.04 + 1;
+    } else if (ratio < 0.9) {
+      rate = -Math.max(30, autoCount * 0.5) * clamp((0.92 - ratio) / 0.15, 0.25, 2.5);
+      autoCeil = autoCount;
+    }
+    if (!rate) return;
+    autoCount = clamp(autoCount + rate * dt, 1, MAX);
+    if (rate > 0 && autoCount > autoCeil) autoCeil = autoCount;
+    const n = Math.round(autoCount);
+    if (n !== count) setCount(n, true);
   }
 
   // Sự kiện
@@ -226,19 +240,19 @@
   function frame(now) {
     const real = (now - last) / 1000;
     last = now;
+    if (real > 0 && real < 0.5) { ft = ft ? ft + (real - ft) * 0.05 : real; ftN++; } else { ft = 0; ftN = 0; }
     if (real > 0 && real < 0.5) {
       fpsAcc++; fpsTime += real;
       if (fpsTime >= 0.5) {
-        fpsText.textContent = String(Math.round(fpsAcc / fpsTime));
+        const f = Math.round(fpsAcc / fpsTime);
+        fpsText.textContent = String(f);
+        if (f > peakFps) peakFps = f;
         fpsAcc = 0; fpsTime = 0;
       }
     }
     const dt = clamp(real, 0, 0.05);
     t += dt;
-    if (auto) {
-      autoTimer += real > 0.5 ? 0 : real;
-      if (autoTimer >= AUTO_MS) { autoTimer = 0; stepAuto(); }
-    }
+    if (auto) autoTick(Math.min(real, 0.05));
     if (showFish) update(dt, t);
     draw();
     requestAnimationFrame(frame);
