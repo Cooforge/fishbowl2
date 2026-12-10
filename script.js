@@ -7,6 +7,7 @@
   const FISH_L = '<°)))><';
   const MONO = 'ui-monospace, SFMono-Regular, Menlo, Consolas, "Liberation Mono", "Courier New", monospace';
   const SPR_F = 24;
+  const RATES = [30, 60, 75, 90, 120, 144, 165, 240];
 
   const $ = (s) => document.querySelector(s);
   const canvas = $('#tank');
@@ -17,6 +18,7 @@
   const btnPanel = $('#btnPanel');
   const btnFish = $('#btnFish');
   const btnAuto = $('#btnAuto');
+  const titleEl = $('.panel-title');
   const chips = Array.prototype.slice.call(document.querySelectorAll('.chip[data-n]'));
 
   // Dữ liệu từng con cá (đơn vị vận tốc: "base" px / giây)
@@ -29,7 +31,9 @@
   const bubbles = [];
   let W = 0, H = 0, dpr = 1, base = 14;
   let count = 50, showFish = true;
-  let auto = false, autoCount = 50, autoCeil = MAX, peakFps = 0, ft = 0, ftN = 0, active = 0;
+  let auto = false, autoCount = 50, autoCeil = MAX, refreshHz = 0, ft = 0, ftN = 0, active = 0, autoState = '';
+  const hist = new Float32Array(120);
+  let histI = 0, histC = 0;
   let sprR = null, sprL = null;
 
   const rand = (a, b) => a + Math.random() * (b - a);
@@ -186,24 +190,44 @@
     if (!fromAuto) setAuto(false);
   }
 
+  // Ước lượng tần số quét màn hình (60/90/120Hz...) từ các khung hình nhanh nhất, không phụ thuộc đỉnh nhiễu
+  function calibrate(real) {
+    hist[histI] = real; histI = (histI + 1) % hist.length; histC++;
+    if (histC < 40 || histC % 30) return;
+    const a = Array.prototype.slice.call(hist, 0, Math.min(histC, hist.length)).sort((x, y) => x - y);
+    const hz = 1 / a[Math.floor(a.length * 0.15)];
+    let best = RATES[0];
+    for (let i = 1; i < RATES.length; i++) if (Math.abs(RATES[i] - hz) < Math.abs(best - hz)) best = RATES[i];
+    if (best > refreshHz) refreshHz = best;
+  }
+
+  function setAutoState(st) {
+    if (st === autoState) return;
+    autoState = st;
+    titleEl.textContent = st ? 'Auto: ' + st : 'Chọn số lượng cá';
+  }
+
   function setAuto(on) {
     auto = on;
     btnAuto.classList.toggle('is-active', on);
     btnAuto.setAttribute('aria-pressed', on ? 'true' : 'false');
-    if (on) { autoCount = count; autoCeil = MAX; }
+    if (on) { autoCount = count; autoCeil = MAX; setAutoState('đang đo FPS…'); } else setAutoState('');
   }
 
-  // Auto: FPS cao -> thêm từng con cá, FPS thấp -> bớt từng con cá (liên tục, không nhảy mức)
+  // Auto: FPS còn cao -> thêm cá liên tục, FPS tụt -> bớt cá liên tục
   function autoTick(dt) {
-    if (peakFps <= 0 || ftN < 20) return;
-    const ratio = (1 / ft) / peakFps;
-    let rate = 0;
-    if (ratio >= 0.95) {
+    if (refreshHz <= 0 || ftN < 60) return;
+    const ratio = (1 / ft) / refreshHz;
+    let rate = 0, st = 'giữ ổn định';
+    if (ratio >= 0.93) {
       rate = autoCount < autoCeil ? Math.max(30, autoCount * 0.3) : autoCount * 0.04 + 1;
-    } else if (ratio < 0.9) {
-      rate = -Math.max(30, autoCount * 0.5) * clamp((0.92 - ratio) / 0.15, 0.25, 2.5);
+      if (autoCount < MAX) st = 'đang thêm cá';
+    } else if (ratio < 0.85) {
+      rate = -Math.max(30, autoCount * 0.5) * clamp((0.9 - ratio) / 0.15, 0.25, 2.5);
       autoCeil = autoCount;
+      st = 'đang bớt cá';
     }
+    setAutoState(st);
     if (!rate) return;
     autoCount = clamp(autoCount + rate * dt, 1, MAX);
     if (rate > 0 && autoCount > autoCeil) autoCeil = autoCount;
@@ -240,13 +264,12 @@
   function frame(now) {
     const real = (now - last) / 1000;
     last = now;
-    if (real > 0 && real < 0.5) { ft = ft ? ft + (real - ft) * 0.05 : real; ftN++; } else { ft = 0; ftN = 0; }
+    if (real > 0 && real < 0.1) { ft = ft ? ft + (real - ft) * 0.05 : real; ftN++; calibrate(real); } else { ft = 0; ftN = 0; }
     if (real > 0 && real < 0.5) {
       fpsAcc++; fpsTime += real;
       if (fpsTime >= 0.5) {
         const f = Math.round(fpsAcc / fpsTime);
         fpsText.textContent = String(f);
-        if (f > peakFps) peakFps = f;
         fpsAcc = 0; fpsTime = 0;
       }
     }
