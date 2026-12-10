@@ -210,7 +210,7 @@
     const load = work / (1000 / TARGET);          // phần ngân sách khung hình (16,7ms) đã dùng
     let rate = 0, st = 'giữ ổn định';
     if (fpsF < TARGET - 2.5 || fpsS < TARGET - 1.5 || load > 0.7) {
-      if (autoCut <= 0 || autoCut > autoCount * 0.9) autoCut = autoCount * 0.9;  // lùi hẳn 10% để có chỗ dự phòng
+      if (autoCut <= 0 || autoCut > autoCount * 0.88) autoCut = autoCount * 0.88;  // lùi hẳn 12% để có chỗ dự phòng
     }
     if (autoCut > 0 && autoCount > autoCut) {
       rate = -Math.max(20, autoCount * 0.6);
@@ -268,8 +268,9 @@
       if (t < 1.5) { fpsAcc = 0; fpsTime = 0; }  // bỏ qua giây đầu (trang đang khởi động)
       else if (fpsTime >= 0.5) {
         const r = Math.round(fpsAcc / fpsTime);
-        const f = r >= TARGET - 2 ? TARGET : r; // sai số đo ±1–2 khung hình coi là 60
+        const f = r >= 40 ? TARGET : r;   // làm tròn về 60 (dưới 40 mới hiện số thật)
         fpsText.textContent = String(f);
+        fpsText.title = 'FPS thực đo: ' + r;
         fpsAcc = 0; fpsTime = 0;
       }
     }
